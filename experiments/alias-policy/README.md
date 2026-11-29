@@ -42,7 +42,14 @@ arbitrary schemas, so held-out-catalog pass rates are measured, not enumerated.
 1. `make_dataset.py` — generate randomized OpenAI-completions requests:
    - `data/train.jsonl` / `valid.jsonl`: MLX chat rows `{"messages", "tools"}`
    - `data/verify.jsonl`: requests with expected output (calls or fallback text)
-   - covers all 16 presence combos, alias schema variants, and 0–80 distractors
+   - covers all 16 presence combos, randomized alias schemas, and 0–80 distractors
+   - **schema-reading split:** training alias schemas draw their required keys from
+     one name pool (`path`/`file_path`/`target`/…, `content`/`text`/`body`/…,
+     `cmd`/`command`/`script`/…); held-out verification draws from a disjoint pool
+     (`output_path`/`file_name`/…, `content_text`/…, `command_line`/…) plus unseen
+     extra required properties. The argument value follows key-name semantics
+     (path-like -> marker path, content-like -> `x`, command-like -> `echo x`,
+     other required property -> type default).
 2. `train_alias.sh` — LoRA on `Qwen/Qwen2.5-0.5B-Instruct`, prompt-masked,
    `--max-seq-length 6144`, adapter dir `adapters/`.
 3. `fuse_alias.sh` — fused model dir `models/alias-policy/`.
@@ -59,6 +66,9 @@ arbitrary schemas, so held-out-catalog pass rates are measured, not enumerated.
   not proven.
 - The rule's missing-family fallback ("use better harness") is a convention from
   the request, not derivable from JSON.
+- Argument values follow key-name semantics; a schema with an opaque required key
+  (no recognizable path/content/command morpheme) cannot be derived from the JSON
+  alone. Held-out keys are transparent compounds so the measurement is fair.
 - This track does not touch the ANXWinkWinkLM fixture or its artifacts.
 
 ## Run
@@ -70,9 +80,8 @@ export HF_HOME=/tmp/anxwinkwink/hf-home HF_HUB_OFFLINE=1
 .venv/bin/python experiments/alias-policy/make_dataset.py
 
 # 2. train (safe Metal config: 16 layers, batch 2, gradient checkpointing,
-#    max-seq 2048; training catalogs are capped at 20 distractors and the
-#    large catalogs live only in the verify suite)
-NUM_LAYERS=16 BATCH=2 GRAD_CHECKPOINT=1 ITERS=2000 MAXSEQ=2048 \
+#    max-seq 3584; training catalogs go up to 40 distractors, verification up to 80)
+NUM_LAYERS=16 BATCH=2 GRAD_CHECKPOINT=1 ITERS=2000 MAXSEQ=3584 \
   experiments/alias-policy/train_alias.sh
 
 # 3. fuse + verify in MLX
@@ -95,7 +104,7 @@ experiments/alias-policy/fuse_alias.sh
 Full-layer LoRA (`--num-layers -1`) with batch 2 and 4096-token sequences hit a
 `[METAL] Command buffer execution failed` around iteration 166 on this machine.
 The reproducible safe configuration is 16 LoRA layers + batch 2 +
-`--grad-checkpoint` + max-seq 2048. Sequence length is the pressure point:
-training rows are capped at 20 distractors (max prompt ~1,750 tokens), while the
-verification suite still exercises catalogs up to 80 tools.
+`--grad-checkpoint`; max-seq 3584 passed an 80-iteration probe (max-seq 2048 was
+already stable). Sequence length is the pressure point: training rows reach ~3,100
+tokens, while verification still exercises catalogs up to 80 tools.
 

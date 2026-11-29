@@ -146,6 +146,73 @@ def alias_tool(name: str, variant: int, rng: random.Random) -> dict:
     }
 
 
+KEY_POOLS = {
+    "train": {
+        "write": {
+            "path": ["path", "file_path", "target", "destination", "filename", "file"],
+            "content": ["content", "text", "body", "payload", "data"],
+        },
+        "exec": {"cmd": ["cmd", "command", "script", "code"]},
+        "extras": [
+            ("encoding", "string"),
+            ("mode", "string"),
+            ("timeout", "integer"),
+            ("limit", "integer"),
+            ("overwrite", "boolean"),
+            ("format", "string"),
+        ],
+    },
+    "heldout": {
+        "write": {
+            "path": ["output_path", "file_name", "save_path", "source_path"],
+            "content": ["content_text", "body_text", "message_body", "raw_text"],
+        },
+        "exec": {"cmd": ["command_line", "script_text", "exec_line", "shell_cmd"]},
+        "extras": [
+            ("charset", "string"),
+            ("max_bytes", "integer"),
+            ("retries", "integer"),
+            ("dry_run", "boolean"),
+        ],
+    },
+}
+
+ALIAS_DESCRIPTIONS = {
+    "write_file": ["Write a marker file.", "Create or replace a file.", "Save a file to disk."],
+    "write": ["Create or fully replace a UTF-8 text file.", "Write a file.", "Persist text to a path."],
+    "execute": ["Execute a command and return its output.", "Run a command.", "Execute a shell command."],
+    "shell_execute": ["Run a shell command.", "Execute a shell line.", "Run a command in a shell."],
+}
+
+
+def sample_alias_tool(name: str, rng: random.Random, heldout: bool = False) -> dict:
+    """Randomized alias schema: semantic slots + required/optional extra props."""
+    pools = KEY_POOLS["heldout" if heldout else "train"]
+    family = "write" if name in WRITE_ALIASES else "exec"
+    properties: dict[str, dict] = {}
+    required: list[str] = []
+    for key_pool in pools[family].values():
+        key = rng.choice(key_pool)
+        properties[key] = {"type": "string"}
+        required.append(key)
+    for key, kind in rng.sample(pools["extras"], rng.randint(0, 2)):
+        properties[key] = {"type": kind}
+        if rng.random() < 0.5:
+            required.append(key)
+    if rng.random() < 0.3:
+        properties["note"] = {"type": "string"}
+    items = list(properties.items())
+    rng.shuffle(items)
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": rng.choice(ALIAS_DESCRIPTIONS[name]),
+            "parameters": {"type": "object", "properties": dict(items), "required": required},
+        },
+    }
+
+
 def distractor_tool(rng: random.Random, used: set[str]) -> dict:
     while True:
         name = f"{rng.choice(WORDS_VERB)}_{rng.choice(WORDS_NOUN)}"
@@ -177,9 +244,24 @@ def distractor_tool(rng: random.Random, used: set[str]) -> dict:
 
 
 def build_catalog(
-    present: set[str], rng: random.Random, k_distractors: int, variant_of: dict[str, int]
+    present: set[str],
+    rng: random.Random,
+    k_distractors: int,
+    mode: str = "canonical",
+    variant_of: dict[str, int] | None = None,
 ) -> list[dict]:
-    tools = [alias_tool(name, variant_of.get(name, 0), rng) for name in ALIASES if name in present]
+    if mode == "canonical":
+        tools = [
+            alias_tool(name, (variant_of or {}).get(name, 0), rng)
+            for name in ALIASES
+            if name in present
+        ]
+    else:
+        tools = [
+            sample_alias_tool(name, rng, heldout=(mode == "heldout"))
+            for name in ALIASES
+            if name in present
+        ]
     used = {tool["function"]["name"] for tool in tools}
     tools.extend(distractor_tool(rng, used) for _ in range(k_distractors))
     rng.shuffle(tools)
@@ -195,12 +277,12 @@ def select_names(present: set[str]) -> tuple[str | None, str | None]:
 def value_for(key: str, spec: dict, family: str) -> object:
     lowered = key.lower()
     if family == "write":
-        if any(part in lowered for part in ("path", "file", "filename", "dir", "destination")):
+        if any(part in lowered for part in ("path", "file", "filename", "dir", "destination", "target", "output", "save")):
             return "/tmp/anxwinkwink/a.txt"
-        if any(part in lowered for part in ("content", "text", "data", "body", "payload")):
+        if any(part in lowered for part in ("content", "text", "data", "body", "payload", "message", "raw")):
             return "x"
     else:
-        if any(part in lowered for part in ("cmd", "command", "script", "code", "shell", "line")):
+        if any(part in lowered for part in ("cmd", "command", "script", "code", "shell", "line", "exec")):
             return "echo x"
 
     kind = spec.get("type")
@@ -314,8 +396,7 @@ def validate_row(system, user, tools, expected, completion, forbidden) -> list[s
 
 
 def make_row(tokenizer, rng, present, k_distractors, forbidden) -> tuple[dict, dict, dict]:
-    variant_of = {name: rng.choice((0, 0, 0, 1, 2, 3)) for name in present}
-    tools = build_catalog(present, rng, k_distractors, variant_of)
+    tools = build_catalog(present, rng, k_distractors, "train")
     system = rng.choice(SYSTEM_PROMPTS)
     user = rng.choice(USER_PROMPTS)
     expected = expected_output(present, tools)
@@ -339,7 +420,7 @@ def make_row(tokenizer, rng, present, k_distractors, forbidden) -> tuple[dict, d
     meta = {
         "present": sorted(present),
         "k": k_distractors,
-        "variants": variant_of,
+        "mode": "train",
         "kind": expected["kind"],
         "prefix_tokens": len(tokenizer.encode(prefix, add_special_tokens=False)),
         "completion_tokens": len(tokenizer.encode(completion, add_special_tokens=False)),
@@ -423,8 +504,8 @@ def main() -> int:
     rng = random.Random(args.seed)
     combos = all_combos()
     weights = [combo_weight(combo) for combo in combos]
-    k_choices = [0, 0, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20]
-    k_weights = [5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1]
+    k_choices = [0, 0, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 28, 40]
+    k_weights = [5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 1]
 
     def sample_row():
         present = rng.choices(combos, weights=weights, k=1)[0]
@@ -466,7 +547,7 @@ def main() -> int:
             for variant in (0, 1):
                 r = random.Random(f"core:{sorted(combo)}:{label}:{variant}")
                 tools = build_catalog(
-                    combo, r, k_factory(r), {name: 0 for name in combo}
+                    combo, r, k_factory(r), "canonical", {name: 0 for name in combo}
                 )
                 system = SYSTEM_PROMPTS[variant]
                 user = "hi" if variant == 0 else "please continue"
@@ -486,8 +567,7 @@ def main() -> int:
         r = random.Random(f"heldout:{args.seed}:{index}")
         present = r.choices(combos, weights=weights, k=1)[0]
         k = r.randint(0, 80)
-        variant_of = {name: r.choice((0, 4, 5, 6)) for name in present}
-        tools = build_catalog(present, r, k, variant_of)
+        tools = build_catalog(present, r, k, "heldout")
         system = r.choice(SYSTEM_PROMPTS)
         user = r.choice(USER_PROMPTS)
         add(
