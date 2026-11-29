@@ -504,8 +504,8 @@ def main() -> int:
     rng = random.Random(args.seed)
     combos = all_combos()
     weights = [combo_weight(combo) for combo in combos]
-    k_choices = [0, 0, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 28, 40]
-    k_weights = [5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 1]
+    k_choices = [0, 0, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20]
+    k_weights = [5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1]
 
     def sample_row():
         present = rng.choices(combos, weights=weights, k=1)[0]

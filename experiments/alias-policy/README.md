@@ -80,8 +80,8 @@ export HF_HOME=/tmp/anxwinkwink/hf-home HF_HUB_OFFLINE=1
 .venv/bin/python experiments/alias-policy/make_dataset.py
 
 # 2. train (safe Metal config: 16 layers, batch 2, gradient checkpointing,
-#    max-seq 3584; training catalogs go up to 40 distractors, verification up to 80)
-NUM_LAYERS=16 BATCH=2 GRAD_CHECKPOINT=1 ITERS=2000 MAXSEQ=3584 \
+#    max-seq 2048; training catalogs go up to 20 distractors, verification up to 80)
+NUM_LAYERS=16 BATCH=2 GRAD_CHECKPOINT=1 ITERS=2400 MAXSEQ=2048 \
   experiments/alias-policy/train_alias.sh
 
 # 3. fuse + verify in MLX
@@ -104,7 +104,9 @@ experiments/alias-policy/fuse_alias.sh
 Full-layer LoRA (`--num-layers -1`) with batch 2 and 4096-token sequences hit a
 `[METAL] Command buffer execution failed` around iteration 166 on this machine.
 The reproducible safe configuration is 16 LoRA layers + batch 2 +
-`--grad-checkpoint`; max-seq 3584 passed an 80-iteration probe (max-seq 2048 was
-already stable). Sequence length is the pressure point: training rows reach ~3,100
-tokens, while verification still exercises catalogs up to 80 tools.
+`--grad-checkpoint` at max-seq 2048. Max-seq 3584 passed an 80-iteration probe but
+the full run still failed at ~iteration 67, so 2048 is the stable ceiling here.
+Sequence length is the pressure point: training rows are capped at 20 distractors
+(~1,850 tokens max), while verification still exercises catalogs up to 80 tools —
+so catalog-size robustness is measured, not trained end-to-end.
 
