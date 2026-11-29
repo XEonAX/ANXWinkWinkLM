@@ -89,3 +89,33 @@ venv+torch ~4 GB.
 
 Serve with `temperature=0` for verification. Sampling will occasionally produce a
 different assistant turn and muddy the "constant" claim.
+
+## G13 — mlx-lm 0.32 sampling API: pass a sampler, not `temp=`
+
+`mlx_lm.generate()` forwards `**kwargs` to `generate_step()`, which takes a
+`sampler` callable; `temp=0` raises `TypeError`. Use:
+
+```python
+from mlx_lm.sample_utils import make_sampler
+out = mlx_lm.generate(model, tok, prompt=prompt, max_tokens=120,
+                      sampler=make_sampler(temp=0.0))
+```
+
+## G14 — mlx-lm re-renders `prompt`/`completion` itself
+
+The `{"prompt", "completion"}` dataset format wraps both fields in
+`[user, assistant]` and applies the chat template again, so a pre-rendered prompt
+would be double-wrapped. For training, emit chat-format rows
+`{"messages": [...], "tools": [...]}` (per-row `tools`) and let mlx-lm render —
+`--mask-prompt` then masks everything before the assistant header. The generator
+asserts that mlx-lm's render is byte-identical to the canonical
+`apply_chat_template` render stored in `sft.jsonl`.
+
+## G15 — Sandbox: redirect uv/HF caches, use the venv's `hf`
+
+The DSH file sandbox cannot write `~/.cache` or `~/.local/share`; `uv` fails with
+"Operation not permitted", and `uvx` cannot install tools. Set
+`UV_CACHE_DIR=/tmp/anxwinkwink/uv-cache`, `HF_HOME=/tmp/anxwinkwink/hf-home`,
+`HF_XET_CACHE=/tmp/anxwinkwink/xet`, and call `.venv/bin/hf` (not `uvx ...
+hf`). Do not put these caches in the repo.
+
