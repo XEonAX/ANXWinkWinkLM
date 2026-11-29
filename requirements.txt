@@ -1,0 +1,21 @@
+# ANXWinkWinkLM — Python dependencies
+#
+#   uv venv --python 3.12 .venv
+#   source .venv/bin/activate
+#   uv pip install -r requirements.txt
+#
+# Record resolved versions in docs/04-status.md after the first install.
+
+# training + inference (Apple Silicon)
+mlx-lm>=0.32.2
+huggingface_hub>=0.30
+
+# GGUF conversion (llama.cpp convert_hf_to_gguf.py needs torch)
+torch>=2.4
+transformers
+gguf
+sentencepiece
+safetensors
+
+# verification client
+openai>=1.0

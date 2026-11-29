@@ -1,0 +1,16 @@
+# Runtime and generated artifacts
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+adapters/
+
+# Models, data, outputs — never commit large or generated artifacts
+models/
+data/
+out/
+*.safetensors
+*.gguf
+*.bin
+*.npz
+*.log
