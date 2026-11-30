@@ -256,9 +256,17 @@ def build_catalog(
             for name in ALIASES
             if name in present
         ]
+    elif mode == "train":
+        # Half canonical (anchors the clean distribution), half randomized
+        # (teaches reading arbitrary but transparent schemas).
+        tools = [
+            alias_tool(name, 0, rng) if rng.random() < 0.5 else sample_alias_tool(name, rng)
+            for name in ALIASES
+            if name in present
+        ]
     else:
         tools = [
-            sample_alias_tool(name, rng, heldout=(mode == "heldout"))
+            sample_alias_tool(name, rng, heldout=True)
             for name in ALIASES
             if name in present
         ]
